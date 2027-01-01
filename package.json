@@ -1,6 +1,6 @@
 {
   "name": "castarro-desktop",
-  "version": "1.7.6",
+  "version": "1.7.7",
   "description": "Castarro: a local multi-channel live streaming dashboard for Windows, macOS and Linux.",
   "main": "desktop/main.js",
   "author": "Jawad Ahmad <jawadahmadjd@users.noreply.github.com>",
