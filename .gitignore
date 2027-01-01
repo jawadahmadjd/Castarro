@@ -1,0 +1,85 @@
+# Dependencies
+node_modules/
+
+# Build and packaging output
+dist/
+.packaged-smoke-user-data/
+*.blockmap
+*.exe
+*.apk
+*.aab
+
+# Runtime caches and generated app state
+.runtime/
+logs/
+debug.log
+stream_control.db
+stream_control.db-*
+stream-relay-runtime.json
+*.db
+*.sqlite
+*.sqlite3
+
+# Local/private configuration
+.private/
+config.json
+config.ready.json
+.env
+.env.*
+!.env.example
+local.properties
+keystore.properties
+*.jks
+*.keystore
+
+# User media and generated streaming assets
+Raw Videos/
+Go Live/
+encoded/
+media/
+playlists/*.normalized.txt
+
+# Bundled third-party runtimes created by scripts/package_runtime.ps1
+desktop/resources/python/*
+desktop/resources/ffmpeg/*
+!desktop/resources/ffmpeg/README.txt
+!desktop/resources/ffmpeg/LICENSE
+!desktop/resources/seed-data/
+!desktop/resources/seed-data/.gitkeep
+desktop/resources/seed-data/*.json
+!desktop/resources/seed-data/*.example.json
+
+# Python and test output
+__pycache__/
+*.py[cod]
+.pytest_cache/
+test-results/
+tests/*.png
+tests/screenshots/channel-first-*/
+tests/screenshots/mobile-android-architecture/
+tests/screenshots/mobile-app-skin-*.png
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+*.tmp
+*.log
+
+# Personal dev artifacts: screenshots of real channels, browser profiles,
+# mocks and one-off test configs. Keep them local; never publish.
+.electron-shot-data/
+design-mocks/
+dialog-test-config.json
+castarro_full_audit_report*.md
+remote_*.png
+tests/screenshots/**/*.png
+tests/screenshots/**/*.json
+Network Logs/
+castarro-stream-stall-*/
+
+# Test artifacts and temporary test configs
+Multi Stream Testing/
+config.test_*.json
+tests/multi_stream_e2e.js
+tests/test_247_auto_recovery.js
+

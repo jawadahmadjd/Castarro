@@ -1,0 +1,53 @@
+{
+  "schemaCases": [
+    {
+      "name": "ready H.264/AAC compatibility fixture",
+      "schema": "schemas/compatibility-report.schema.json",
+      "fixture": "fixtures/compatibility/ready-h264-aac-1080p30.json"
+    },
+    {
+      "name": "blocked HEVC compatibility fixture",
+      "schema": "schemas/compatibility-report.schema.json",
+      "fixture": "fixtures/compatibility/blocked-hevc.json"
+    },
+    {
+      "name": "blocked Opus audio compatibility fixture",
+      "schema": "schemas/compatibility-report.schema.json",
+      "fixture": "fixtures/compatibility/blocked-opus-audio.json"
+    },
+    {
+      "name": "manual RTMPS stream profile fixture",
+      "schema": "schemas/stream-profile.schema.json",
+      "fixture": "fixtures/stream-profiles/manual-rtmps.json"
+    },
+    {
+      "name": "YouTube account stream profile fixture",
+      "schema": "schemas/stream-profile.schema.json",
+      "fixture": "fixtures/stream-profiles/youtube-account.json"
+    },
+    {
+      "name": "connected Google Drive storage provider fixture",
+      "schema": "schemas/storage-provider.schema.json",
+      "fixture": "fixtures/storage-providers/google-drive-connected.json"
+    },
+    {
+      "name": "ready Google Drive cloud video fixture",
+      "schema": "schemas/cloud-video-asset.schema.json",
+      "fixture": "fixtures/cloud-video-assets/ready-google-drive-h264-aac.json"
+    },
+    {
+      "name": "blocked Google Drive HEVC cloud video fixture",
+      "schema": "schemas/cloud-video-asset.schema.json",
+      "fixture": "fixtures/cloud-video-assets/blocked-google-drive-hevc.json"
+    },
+    {
+      "name": "blocked Google Drive no-range cloud video fixture",
+      "schema": "schemas/cloud-video-asset.schema.json",
+      "fixture": "fixtures/cloud-video-assets/blocked-google-drive-no-range.json"
+    }
+  ],
+  "androidFixtureCoverage": {
+    "path": "mobile/android/CastarroMobile/app/src/test/java/com/castarro/mobile/SharedCoreFixtureTest.kt",
+    "description": "Android unit tests verify the shared core fixtures and feature flags remain available to the mobile app."
+  }
+}

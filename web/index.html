@@ -1,0 +1,644 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Castarro</title>
+    <link rel="stylesheet" href="ui-master.css">
+  </head>
+  <body class="boot-loading">
+    <main class="app-shell">
+      <aside class="app-sidebar hidden" id="channelWorkspaceRail">
+        <div class="sidebar-brand">
+          <h1>Castarro <span id="appVersionLabel" class="app-version">v-</span></h1>
+          <div class="status-pill" id="serverState">Checking...</div>
+        </div>
+
+        <section class="sidebar-section sidebar-global">
+          <div class="sidebar-section-head">
+            <h2>Global</h2>
+          </div>
+          <div class="sidebar-global-actions">
+            <button class="pill primary" id="startAll">Start All Streams</button>
+          </div>
+          <div class="command-notice" id="autoNotice">Loading dashboard...</div>
+        </section>
+
+        <section class="sidebar-section sidebar-channels">
+          <div class="sidebar-section-head">
+            <h2>Channels</h2>
+            <span class="badge" id="workspaceChannelCountBadge">0 channels</span>
+          </div>
+          <label class="sidebar-search">
+            <span class="field-hint">Search</span>
+            <input id="workspaceChannelSearch" type="search" placeholder="Find channel">
+          </label>
+          <div class="workspace-channel-list" id="workspaceChannelList">
+            <div class="workspace-channel-skeleton skeleton-block"></div>
+            <div class="workspace-channel-skeleton skeleton-block"></div>
+            <div class="workspace-channel-skeleton skeleton-block"></div>
+          </div>
+          <button class="pill tinted" id="addChannelRail" type="button" data-icon="plus">Add Channel</button>
+        </section>
+
+        <nav class="sidebar-section sidebar-tools" aria-label="Channel tools">
+          <div class="sidebar-section-head">
+            <h2>Channel Tools</h2>
+          </div>
+          <button class="sidebar-tool-item active" id="railOpenDashboard" data-icon="dashboard" data-route="overview" type="button">Dashboard</button>
+          <button class="sidebar-tool-item" id="railOpenYoutube" data-icon="youtube" data-route="youtube" type="button">YouTube</button>
+          <button class="sidebar-tool-item" id="railOpenStreams" data-icon="streams" data-route="streams" type="button">Streams</button>
+          <button class="sidebar-tool-item hidden" id="railOpenLive" data-icon="broadcast" data-route="youtube" type="button">Live</button>
+          <button class="sidebar-tool-item" id="railOpenHistory" data-icon="history" data-route="history" type="button">History</button>
+          <button class="sidebar-tool-item" id="railOpenTroubleshoot" data-icon="pulse" data-route="troubleshoot" type="button">Troubleshoot</button>
+          <button class="sidebar-tool-item" id="railOpenTransfer" data-icon="transfer" data-route="transfer" type="button">Transfer</button>
+          <button class="sidebar-tool-item" id="railOpenHelp" data-icon="help" data-route="help" type="button">Help &amp; Guides</button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <button class="pill secondary ghost small" id="checkForUpdatesBtn" type="button" onclick="checkSystemUpdateInteractive(true)">Check for Updates</button>
+          <button class="pill ghost small" id="closeUiOnly" type="button">Close UI Only</button>
+          <button class="pill danger ghost small" id="stopAndExit" type="button">Stop Streams and Exit</button>
+        </div>
+      </aside>
+
+      <section class="app-main">
+        <section class="notice update-banner hidden" id="updateBanner">
+          <div id="updateBannerText">Checking for updates...</div>
+          <button class="pill primary small" id="restartToUpdate" type="button" hidden>Update UI</button>
+        </section>
+
+        <div class="legacy-main-tabs" aria-hidden="true">
+          <button class="tab active" id="tabControl" type="button">Dashboard</button>
+          <button class="tab" id="tabSettings" type="button">Settings</button>
+        </div>
+
+        <section class="app-main-inner">
+          <section class="first-run-onboarding hidden" id="firstRunOnboarding" aria-labelledby="firstRunTitle">
+            <div class="first-run-primary">
+              <p class="workspace-breadcrumb">First setup</p>
+              <h2 id="firstRunTitle">Create your first channel</h2>
+              <p class="helper">A channel keeps your YouTube connection, stream key, videos, live settings, and history together.</p>
+              <button class="pill primary first-run-add-channel" id="firstRunAddChannel" type="button">
+                <span class="first-run-add-icon" aria-hidden="true">+</span>
+                <span>Add Channel</span>
+              </button>
+            </div>
+            <ol class="first-run-steps" aria-label="First live stream setup steps">
+              <li class="active">
+                <span class="first-run-step-number">1</span>
+                <span>Add a channel</span>
+              </li>
+              <li>
+                <span class="first-run-step-number">2</span>
+                <span>Connect YouTube or add a stream key</span>
+              </li>
+              <li>
+                <span class="first-run-step-number">3</span>
+                <span>Prepare or select videos to go live</span>
+              </li>
+              <li>
+                <span class="first-run-step-number">4</span>
+                <span>Adjust your YouTube live settings</span>
+              </li>
+              <li>
+                <span class="first-run-step-number">5</span>
+                <span>Start your first live stream</span>
+              </li>
+            </ol>
+          </section>
+
+          <header class="workspace-header" id="workspaceHeader">
+            <div class="workspace-header-copy">
+              <p class="workspace-breadcrumb" id="workspaceBreadcrumb">Channel / Loading</p>
+              <h2 id="workspacePageTitle">Loading channel</h2>
+              <span id="workspaceChannelName" class="hidden">Loading channel</span>
+              <p class="helper" id="workspacePageSubtitle">Preparing the channel workspace.</p>
+            </div>
+            <div class="workspace-header-actions" id="workspaceHeaderActions"></div>
+          </header>
+
+          <section class="workspace-status-band" id="workspaceStatusBand">
+            <div class="workspace-status-item">
+              <span class="field-hint"><span class="icon-tile is-small tone-amber" data-icon="link" aria-hidden="true"></span>Connection</span>
+              <strong id="workspaceStatusConnection">Checking</strong>
+            </div>
+            <div class="workspace-status-item">
+              <span class="field-hint"><span class="icon-tile is-small tone-green" data-icon="check" aria-hidden="true"></span>Readiness</span>
+              <strong id="workspaceStatusReadiness">Checking</strong>
+            </div>
+            <div class="workspace-status-item">
+              <span class="field-hint"><span class="icon-tile is-small tone-red" data-icon="broadcast" aria-hidden="true"></span>Stream</span>
+              <strong id="workspaceStatusStream">Idle</strong>
+            </div>
+            <div class="workspace-status-item">
+              <span class="field-hint"><span class="icon-tile is-small tone-blue" data-icon="user" aria-hidden="true"></span>Account</span>
+              <strong id="workspaceStatusAccount">Not linked</strong>
+            </div>
+            <div class="workspace-status-item">
+              <span class="field-hint"><span class="icon-tile is-small tone-violet" data-icon="cpu" aria-hidden="true"></span>CPU</span>
+              <strong id="workspaceUsageCpu">Checking</strong>
+            </div>
+            <div class="workspace-status-item">
+              <span class="field-hint"><span class="icon-tile is-small tone-teal" data-icon="chip" aria-hidden="true"></span>RAM</span>
+              <strong id="workspaceUsageRam">Checking</strong>
+            </div>
+            <div class="workspace-status-item interactive-status-item" id="workspaceUsageTodayItem" role="button" tabindex="0" title="Click to view and select custom date range data usage" onclick="openDataUsageModal()">
+              <span class="field-hint"><span class="icon-tile is-small tone-sky" data-icon="database" aria-hidden="true"></span>Data today</span>
+              <strong id="workspaceUsageData">Checking</strong>
+            </div>
+            <div class="workspace-status-item interactive-status-item" id="workspaceUsageMonthItem" role="button" tabindex="0" title="Click to view and select custom date range data usage" onclick="openDataUsageModal()">
+              <span class="field-hint"><span class="icon-tile is-small tone-blue" data-icon="calendar" aria-hidden="true"></span>Data this month</span>
+              <strong id="workspaceUsageDataMonth">Checking</strong>
+            </div>
+          </section>
+
+      <section id="viewControl" class="tab-view active">
+        <section class="workspace-overview-grid">
+        <section class="panel preview-panel workspace-preview-panel">
+          <div class="section-head">
+            <div>
+              <h2>Program Preview</h2>
+              <p class="helper">Live monitor feed for the selected channel.</p>
+            </div>
+            <div class="row wrap preview-controls">
+              <label class="preview-toggle" for="previewEnabledToggle">
+                <span class="preview-toggle-label">Live Preview</span>
+                <span class="preview-toggle-switch">
+                  <input id="previewEnabledToggle" type="checkbox" checked>
+                  <span class="preview-toggle-slider" aria-hidden="true"></span>
+                </span>
+              </label>
+              <span class="badge" id="previewStatus">Idle</span>
+            </div>
+          </div>
+          <div class="preview-frame">
+            <video id="programPreview" playsinline controls autoplay muted></video>
+            <div class="preview-empty" id="previewEmpty">Start a stream to see live preview here.</div>
+          </div>
+          <div class="notice warn hidden" id="previewWarning"></div>
+        </section>
+
+        <aside class="workspace-readiness-panel">
+          <section class="panel" id="workspaceReadinessPanel">
+            <div class="workspace-channel-skeleton skeleton-block"></div>
+            <div class="workspace-channel-skeleton skeleton-block"></div>
+            <div class="workspace-channel-skeleton skeleton-block"></div>
+          </section>
+
+          <section class="panel workspace-sync-panel" id="workspaceSyncPanel">
+            <div class="workspace-channel-skeleton skeleton-block"></div>
+            <div class="workspace-channel-skeleton skeleton-block"></div>
+          </section>
+        </aside>
+        </section>
+
+        <section class="panel live-history-panel">
+          <div class="section-head">
+            <div>
+              <h2>Live History</h2>
+              <p class="helper">Last 5 live streams for this channel.</p>
+            </div>
+            <div class="live-history-toolbar">
+              <span class="badge" id="liveHistoryCount">0 sessions</span>
+              <span class="badge live" id="liveHistoryTotal">Total 0s</span>
+            </div>
+          </div>
+          <div class="live-history-list" id="liveHistoryList">
+            <div class="live-history-empty">No live sessions recorded yet.</div>
+          </div>
+        </section>
+
+        <section id="legacyChannelsPanel">
+          <div class="panel">
+            <div class="section-head">
+              <h2>Channels</h2>
+              <span id="channelCount">0 channels</span>
+            </div>
+            <div class="cards" id="channels"></div>
+          </div>
+        </section>
+      </section>
+
+      <section id="viewSettings" class="tab-view">
+        <section class="panel settings-route-menu">
+          <div class="settings-menu">
+            <div class="tabs">
+              <button class="tab" id="settingsStorageTab" type="button">Storage</button>
+              <button class="tab active" id="settingsYoutubeTab" type="button">YouTube</button>
+              <button class="tab" id="settingsAutomationTab" type="button">Automation</button>
+              <button class="tab" id="settingsTransferTab" type="button">Transfer</button>
+              <button class="tab" id="settingsLiveHistoryTab" type="button">Live History</button>
+              <button class="tab" id="settingsTroubleshootingTab" type="button">Troubleshooting</button>
+              <button class="tab" id="settingsHelpTab" type="button">Help</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="settingsNormalizeView" class="settings-section">
+          <section class="panel">
+            <div class="section-head">
+              <div>
+                <h2>Videos To Encode</h2>
+                <p class="helper">Each channel contains Add Videos, selected source files, and its encoder profile.</p>
+              </div>
+              <div class="row wrap normalize-header-actions">
+                <button class="pill danger" id="removeChannelNormalize" type="button">Remove Channel</button>
+              </div>
+            </div>
+            <div class="channel-undo-notice hidden" id="removedChannelUndo" aria-live="polite">
+              <span id="removedChannelUndoText"></span>
+              <button class="pill ghost small" id="undoRemoveChannel" type="button">Undo</button>
+            </div>
+            <div class="channel-settings-list" id="normalizationChannels"></div>
+          </section>
+        </section>
+
+        <section id="settingsYoutubeView" class="settings-section active">
+          <section class="panel">
+            <div class="section-head">
+              <div>
+                <h2>YouTube Integration <button class="help-link" type="button" title="Guide: your first live stream" aria-label="Guide: your first live stream" onclick="openHelpGuide('quick-start')">?</button></h2>
+                <p class="helper">Go live, manage stream settings, schedule broadcasts, and choose videos.</p>
+              </div>
+            </div>
+            <div id="youtubeSettingsPanel"></div>
+          </section>
+        </section>
+
+        <section id="settingsStreamsView" class="settings-section">
+          <section class="panel">
+            <div class="section-head">
+              <div>
+                <h2>Channel Streams <button class="help-link" type="button" title="Guide: several stream keys on one channel" aria-label="Guide: several stream keys on one channel" onclick="openHelpGuide('multi-stream')">?</button></h2>
+              </div>
+              <div class="row wrap streams-header-actions">
+                <button class="pill secondary" id="refreshStreamStatsBtn" type="button" onclick="refreshChannelStreamStats()" data-icon="refresh">Refresh Stats</button>
+                <button class="pill success" id="startChannelStreamsBtn" type="button" onclick="startAllChannelStreams()" data-icon="play">Start All Streams</button>
+                <button class="pill danger" id="stopChannelStreamsBtn" type="button" onclick="stopAllChannelStreams()" data-icon="stop">Stop All Streams</button>
+                <button class="pill tinted" id="addStreamBtn" type="button" onclick="openAddStreamModal()" data-icon="plus">Add Stream</button>
+              </div>
+            </div>
+            <div id="streamsManagerPanel">
+              <div id="channelRelayPanel" class="channel-relay-panel"></div>
+              <div class="streams-grid" id="streamsGrid"></div>
+            </div>
+          </section>
+        </section>
+
+        <section id="settingsStorageView" class="settings-section">
+          <section class="panel">
+            <div class="section-head">
+              <div>
+                <h2>Storage</h2>
+                <p class="helper">Connect online video sources and manage the local source cache.</p>
+              </div>
+            </div>
+            <div id="storageSettingsPanel"></div>
+          </section>
+        </section>
+
+        <section id="settingsAutomationView" class="settings-section">
+          <section class="panel">
+            <div class="section-head">
+              <div>
+                <h2>Automation</h2>
+                <p class="helper">Desktop and mobile alerts plus daily start and stop schedules.</p>
+              </div>
+            </div>
+            <div id="automationSettingsPanel"></div>
+          </section>
+        </section>
+
+        <section id="settingsTransferView" class="settings-section">
+          <section class="panel">
+            <div class="section-head">
+              <div>
+                <h2>Transfer Package</h2>
+                <p class="helper">Move channels, settings, videos, playlists, runtime tokens, and history to another PC.</p>
+              </div>
+            </div>
+            <div class="transfer-package-grid">
+              <section class="transfer-package-card">
+                <div>
+                  <h3>Export from this PC</h3>
+                  <p class="helper">Create a folder package you can copy by USB drive, external SSD, cloud storage, or network share.</p>
+                </div>
+                <button class="pill primary" id="exportTransferPackage" type="button">Create Package</button>
+              </section>
+              <section class="transfer-package-card">
+                <div>
+                  <h3>Import on this PC</h3>
+                  <p class="helper">Restore a Castarro transfer package. Current data is backed up before replacement.</p>
+                </div>
+                <button class="pill" id="importTransferPackage" type="button">Import Package</button>
+              </section>
+            </div>
+            <div class="notice hidden transfer-package-status" id="transferPackageStatus"></div>
+          </section>
+        </section>
+
+        <section id="settingsHelpView" class="settings-section">
+          <section class="panel">
+            <div id="helpCenter"></div>
+          </section>
+        </section>
+
+        <section id="settingsLiveHistoryView" class="settings-section">
+          <section class="panel settings-live-history-panel">
+            <div class="section-head live-history-settings-head">
+              <div>
+                <h2>Live History</h2>
+                <p class="helper">Review recorded live sessions for the selected channel.</p>
+              </div>
+              <div class="settings-history-controls">
+                <label class="history-search-field">
+                  <span class="field-hint">Search</span>
+                  <input id="settingsLiveHistorySearch" type="search" placeholder="Search title or status">
+                </label>
+                <div class="history-filter-wrap">
+                  <button class="pill ghost history-range-button" id="settingsLiveHistoryRangeButton" type="button" aria-haspopup="true" aria-expanded="false">
+                    Last 28 days
+                  </button>
+                  <div class="history-date-menu hidden" id="settingsLiveHistoryDateMenu" role="menu"></div>
+                  <div class="history-calendar-popover hidden" id="settingsLiveHistoryCalendar" aria-label="Custom date range"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="history-summary-strip" id="settingsLiveHistorySummary">
+              <span class="badge">0 sessions</span>
+              <span class="badge live">Total 0s</span>
+              <span class="badge">0 completed</span>
+              <span class="badge warn">0 failed</span>
+            </div>
+
+            <div class="settings-history-table" id="settingsLiveHistoryTable">
+              <div class="live-history-empty">No live sessions recorded yet.</div>
+            </div>
+          </section>
+        </section>
+
+        <section id="settingsTroubleshootingView" class="settings-section">
+          <section class="grid" id="activityStreamGrid">
+            <div class="panel" id="activityPanel">
+              <div class="section-head">
+                <h2>Activity</h2>
+                <div class="row wrap">
+                  <button class="pill ghost small icon-only" id="exportActivityLogsButton" type="button" onclick="exportActivityLogs().catch((error) => toast(error.message))" title="Export Activity Logs" aria-label="Export Activity Logs">&#x21E9;</button>
+                  <button class="pill danger small" type="button" onclick="clearActivityLogs()">Clear</button>
+                  <button class="pill ghost small" type="button" onclick="copyActivityLogs()">Copy</button>
+                </div>
+              </div>
+              <div id="tasks" class="tasks"></div>
+            </div>
+
+            <div
+              class="splitter"
+              id="activityStreamSplitter"
+              role="separator"
+              aria-label="Resize activity and stream logs panels"
+              aria-orientation="vertical"
+              tabindex="0"
+            ></div>
+
+            <section class="panel logs" id="streamLogsPanel">
+              <div class="section-head">
+                <h2>Stream Logs</h2>
+                <div class="row wrap">
+                  <button class="pill ghost small" type="button" onclick="copyStreamLogs()">Copy</button>
+                </div>
+              </div>
+              <pre id="streamLogs">No stream logs yet.</pre>
+            </section>
+          </section>
+        </section>
+
+        <textarea id="configEditor" class="hidden" hidden spellcheck="false"></textarea>
+      </section>
+        </section>
+      </section>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+    <div class="modal-backdrop hidden" id="workspaceChannelEditDialog" role="dialog" aria-modal="true" aria-labelledby="workspaceChannelEditTitle">
+      <section class="modal-panel channel-edit-modal">
+        <div class="modal-head">
+          <div>
+            <h2 id="workspaceChannelEditTitle">Edit Channel</h2>
+          </div>
+        </div>
+        <div class="channel-edit-body">
+          <div class="channel-picture-edit">
+            <div class="channel-picture-preview" id="workspaceChannelPicturePreview" aria-hidden="true" onpointerdown="startWorkspaceChannelPictureDrag(event)">?</div>
+            <div class="channel-picture-actions">
+              <label class="pill ghost small picture-upload-button">
+                Upload Picture
+                <input id="workspaceChannelEditPicture" type="file" accept="image/*" onchange="handleWorkspaceChannelPictureChange(this).catch((error) => toast(error.message))">
+              </label>
+              <button class="pill ghost small" type="button" onclick="clearWorkspaceChannelPicture()">Remove Picture</button>
+            </div>
+          </div>
+          <label>
+            Channel name
+            <input id="workspaceChannelEditName" type="text" autocomplete="off" spellcheck="false" oninput="syncWorkspaceChannelEditPreview()" onkeydown="handleWorkspaceChannelEditKey(event)">
+          </label>
+          <label>
+            Chrome Profile
+            <select id="workspaceChannelEditChromeProfile">
+              <option value="">Auto-Detect Profile</option>
+            </select>
+            <span class="setting-note">Select the Chrome profile for Studio automations.</span>
+          </label>
+        </div>
+        <div class="modal-actions channel-edit-actions">
+          <button class="pill ghost icon-only channel-delete-icon hidden" id="deleteWorkspaceChannelButton" type="button" title="Delete channel" aria-label="Delete channel">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M3 6h18"></path>
+              <path d="M8 6V4h8v2"></path>
+              <path d="M6 6l1 15h10l1-15"></path>
+              <path d="M10 10v7"></path>
+              <path d="M14 10v7"></path>
+            </svg>
+          </button>
+          <div class="channel-edit-save-actions">
+            <button class="pill ghost" id="cancelWorkspaceChannelEdit" type="button">Cancel</button>
+            <button class="pill primary" id="saveWorkspaceChannelEditButton" type="button">Save Changes</button>
+          </div>
+        </div>
+      </section>
+    </div>
+    <div class="modal-backdrop hidden" id="deleteChannelDialog" role="dialog" aria-modal="true" aria-labelledby="deleteChannelTitle" aria-describedby="deleteChannelHelp">
+      <section class="modal-panel danger-modal">
+        <div class="modal-head">
+          <div>
+            <h2 id="deleteChannelTitle">Remove Channel</h2>
+            <p class="helper" id="deleteChannelHelp">Enter the channel name to confirm this removal.</p>
+          </div>
+        </div>
+        <div class="delete-confirm-body">
+          <p class="notice warn">
+            This removes <strong id="deleteChannelName"></strong> from the saved settings immediately. You can restore it with Undo afterward.
+          </p>
+          <label>
+            Channel name
+            <input id="deleteChannelNameInput" type="text" autocomplete="off" spellcheck="false">
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button class="pill ghost" id="cancelDeleteChannel" type="button">Cancel</button>
+          <button class="pill danger" id="confirmDeleteChannel" type="button" disabled>Remove Channel</button>
+        </div>
+      </section>
+    </div>
+    <div class="modal-backdrop hidden" id="onboardingConnectionDialog" role="dialog" aria-modal="true" aria-labelledby="onboardingConnectionTitle">
+      <section class="modal-panel onboarding-connection-modal">
+        <div class="modal-head">
+          <div>
+            <h2 id="onboardingConnectionTitle">Connect YouTube</h2>
+            <p class="helper">Choose the account connection or paste a manual stream key.</p>
+          </div>
+        </div>
+        <div id="onboardingConnectionBody"></div>
+        <div class="modal-actions">
+          <button class="pill ghost" id="cancelOnboardingConnection" type="button">Cancel</button>
+          <button class="pill primary" id="saveOnboardingConnection" type="button">Save</button>
+        </div>
+      </section>
+    </div>
+    <div class="modal-backdrop hidden" id="streamVideoPickerModal" role="dialog" aria-modal="true" aria-labelledby="streamVideoPickerTitle">
+      <section class="modal-panel stream-video-picker-modal">
+        <div class="modal-head">
+          <div class="modal-head-row stream-video-picker-head-row">
+            <div>
+              <h2 id="streamVideoPickerTitle">Select Stream Videos</h2>
+              <p class="helper">Choose existing channel videos or pick new videos directly from your PC.</p>
+            </div>
+            <button class="pill secondary small" type="button" id="streamPickerBrowsePcBtn" onclick="browseStreamVideosFromPc()" data-icon="monitor">Select from PC...</button>
+          </div>
+        </div>
+        <div class="stream-video-picker-body" id="streamVideoPickerList">
+          <div class="panel-empty">Loading video files...</div>
+        </div>
+        <input type="file" id="streamPickerFileInput" multiple accept="video/*" class="hidden" onchange="handleStreamPickerFileInput(event)" />
+        <div class="modal-actions">
+          <button class="pill ghost" id="cancelStreamVideoPicker" type="button" onclick="closeStreamVideoPickerModal()">Cancel</button>
+          <button class="pill primary" id="applyStreamVideoPicker" type="button" onclick="confirmStreamVideoPickerSelection()">Apply Selected Videos</button>
+        </div>
+      </section>
+    </div>
+    <div class="modal-backdrop hidden" id="addStreamModal" role="dialog" aria-modal="true" aria-labelledby="addStreamModalTitle">
+      <section class="modal-panel add-stream-modal">
+        <div class="modal-head">
+          <div class="modal-head-row">
+            <div>
+              <h2 id="addStreamModalTitle">Add New Stream Key</h2>
+              <p class="helper">Configure a new stream key for this channel.</p>
+            </div>
+            <button class="pill ghost icon-only" type="button" onclick="closeAddStreamModal()" title="Close dialog">✕</button>
+          </div>
+        </div>
+        <div class="add-stream-body">
+          <label>
+            Channel
+            <input id="addStreamChannelInput" type="text" readonly disabled>
+          </label>
+          <label>
+            Stream Name
+            <input id="addStreamNameInput" type="text" placeholder="e.g. Gaming Stream, Music Feed, Stream 2" autocomplete="off" spellcheck="false" onkeydown="handleAddStreamModalKey(event)">
+          </label>
+          <label>
+            Broadcast Title (Optional)
+            <input id="addStreamTitleInput" type="text" placeholder="Defaults to Stream Name" autocomplete="off" spellcheck="false" onkeydown="handleAddStreamModalKey(event)">
+          </label>
+          <label>
+            Privacy Status
+            <select id="addStreamPrivacyInput">
+              <option value="public">public</option>
+              <option value="unlisted">unlisted</option>
+              <option value="private">private</option>
+            </select>
+          </label>
+          <label>
+            Scheduled Start Time (Optional)
+            <input id="addStreamStartInput" type="datetime-local" onkeydown="handleAddStreamModalKey(event)">
+          </label>
+          <label>
+            YouTube Stream Key
+            <input id="addStreamKeyInput" type="text" placeholder="Paste YouTube Stream Key" autocomplete="off" spellcheck="false" onkeydown="handleAddStreamModalKey(event)">
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button class="pill ghost" type="button" onclick="closeAddStreamModal()">Cancel</button>
+          <button class="pill primary" id="confirmAddStreamBtn" type="button" onclick="submitAddStreamModal()">Add Stream</button>
+        </div>
+      </section>
+    </div>
+    <div class="modal-backdrop hidden" id="dataUsageModal" role="dialog" aria-modal="true" aria-labelledby="dataUsageTitle">
+      <section class="modal-panel data-usage-modal">
+        <div class="modal-head">
+          <div class="modal-head-row">
+            <div>
+              <h2 id="dataUsageTitle">Data Usage Tracker</h2>
+              <p class="helper">Select custom dates from calendar to track stream data usage without capping.</p>
+            </div>
+            <button class="pill ghost icon-only" type="button" onclick="closeDataUsageModal()" title="Close dialog">✕</button>
+          </div>
+        </div>
+        <div class="data-usage-body">
+          <div class="data-usage-presets-row">
+            <button class="pill small" type="button" onclick="setDataUsagePreset('month')">This Month</button>
+            <button class="pill small ghost" type="button" onclick="setDataUsagePreset('today')">Today</button>
+            <button class="pill small ghost" type="button" onclick="setDataUsagePreset('7days')">Last 7 Days</button>
+            <button class="pill small ghost" type="button" onclick="setDataUsagePreset('30days')">Last 30 Days</button>
+          </div>
+          <div class="data-usage-date-picker-row">
+            <label>
+              Start Date
+              <input type="date" id="dataUsageStartDate" onchange="fetchCustomDataUsage()">
+            </label>
+            <label>
+              End Date
+              <input type="date" id="dataUsageEndDate" onchange="fetchCustomDataUsage()">
+            </label>
+            <button class="pill primary small" type="button" onclick="fetchCustomDataUsage()">Query Usage</button>
+          </div>
+          <div class="data-usage-summary-card" id="dataUsageSummaryCard">
+            <div class="data-usage-stat">
+              <span class="stat-label">Total Data Used</span>
+              <strong class="stat-value" id="dataUsageTotalBytes">0 B</strong>
+            </div>
+            <div class="data-usage-stat">
+              <span class="stat-label">Sessions</span>
+              <strong class="stat-value" id="dataUsageSessionCount">0</strong>
+            </div>
+            <div class="data-usage-stat">
+              <span class="stat-label">Period</span>
+              <span class="stat-range-text" id="dataUsageRangeLabel">Month to Date</span>
+            </div>
+          </div>
+          <div class="data-usage-details-grid">
+            <div class="data-usage-panel">
+              <h3>Channel Breakdown</h3>
+              <div id="dataUsageChannelList" class="data-usage-list">
+                <div class="panel-empty">No data for selected period.</div>
+              </div>
+            </div>
+            <div class="data-usage-panel">
+              <h3>Daily Usage</h3>
+              <div id="dataUsageDailyList" class="data-usage-list">
+                <div class="panel-empty">No data for selected period.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button class="pill ghost" type="button" onclick="closeDataUsageModal()">Close</button>
+        </div>
+      </section>
+    </div>
+    <script src="vendor/qrcode-generator.js"></script>
+    <script src="help.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

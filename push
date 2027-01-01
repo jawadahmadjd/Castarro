@@ -1,0 +1,489 @@
+#!/usr/bin/env python3
+"""
+Automate release push flow for Castarro:
+1) Fast native version bump in package.json (+ package-lock.json)
+2) Remote tag check & git commit/push
+3) Fast execution (~2-3 seconds) - heavy packaging & tests delegated to GitHub Actions CI
+
+GitHub Actions workflow on main then:
+- checks whether tag v<version> exists
+- builds and publishes Windows installer (.exe) + Linux installer (.deb) when version is new
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Iterable
+
+
+ROOT = Path(__file__).resolve().parent
+PACKAGE_JSON = ROOT / "package.json"
+PACKAGE_LOCK = ROOT / "package-lock.json"
+SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
+DIGIT_CYCLE_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+
+
+def read_bool_env(name: str, default: bool) -> bool:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def run(
+    cmd: Iterable[str],
+    *,
+    cwd: Path = ROOT,
+    capture_output: bool = False,
+    check: bool = True,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    cmd_list = list(cmd)
+    pretty = " ".join(shlex.quote(part) for part in cmd_list)
+    print(f"\n[run] {pretty}")
+    result = subprocess.run(
+        cmd_list,
+        cwd=str(cwd),
+        check=False,
+        text=True,
+        capture_output=capture_output,
+        env=env,
+    )
+    if result.stdout and capture_output:
+        print(result.stdout.strip())
+    if result.stderr:
+        print(result.stderr.strip(), file=sys.stderr)
+    if check and result.returncode != 0:
+        raise RuntimeError(f"Command failed with exit code {result.returncode}: {pretty}")
+    return result
+
+
+def require_tool(name: str) -> None:
+    if shutil.which(name):
+        return
+    if os.name == "nt" and shutil.which(f"{name}.cmd"):
+        return
+    raise RuntimeError(f"Required tool not found in PATH: {name}")
+
+
+def ensure_project_layout() -> None:
+    if not PACKAGE_JSON.exists():
+        raise RuntimeError(f"Missing {PACKAGE_JSON}")
+    if not (ROOT / ".git").exists():
+        raise RuntimeError("This script must run from the repo root (missing .git folder).")
+
+
+def get_git_info() -> tuple[bool, str]:
+    result = run(["git", "rev-parse", "--is-inside-work-tree", "--abbrev-ref", "HEAD"], capture_output=True, check=False)
+    if result.returncode != 0:
+        return False, ""
+    lines = result.stdout.strip().splitlines()
+    is_inside = lines[0].strip().lower() == "true" if lines else False
+    branch = lines[1].strip() if len(lines) > 1 else ""
+    return is_inside, branch
+
+
+def validate_semver(version: str) -> None:
+    if not SEMVER_RE.match(version):
+        raise RuntimeError(
+            f"Invalid version '{version}'. Expected format like 1.2.3 or 1.2.3-beta.1"
+        )
+
+
+def get_package_version() -> str:
+    data = json.loads(PACKAGE_JSON.read_text(encoding="utf-8"))
+    version = data.get("version")
+    if not isinstance(version, str):
+        raise RuntimeError("package.json does not contain a string 'version' field.")
+    return version
+
+
+def next_digit_cycle_version(current_version: str) -> str:
+    match = DIGIT_CYCLE_RE.match(current_version)
+    if not match:
+        raise RuntimeError(
+            "Digit-cycle versioning requires a plain x.y.z version (no prerelease suffix). "
+            f"Current version is '{current_version}'."
+        )
+    major, minor, patch = (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+
+    if patch < 9:
+        patch += 1
+    else:
+        patch = 0
+        minor += 1
+        if minor > 9:
+            minor = 0
+            major += 1
+    return f"{major}.{minor}.{patch}"
+
+
+def bump_semver_version(current_version: str, bump: str) -> str:
+    match = DIGIT_CYCLE_RE.match(current_version)
+    if not match:
+        raise RuntimeError(f"Semver bump requires a plain x.y.z version. Current: '{current_version}'")
+    major, minor, patch = (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+    if bump == "patch":
+        patch += 1
+    elif bump == "minor":
+        minor += 1
+        patch = 0
+    elif bump == "major":
+        major += 1
+        minor = 0
+        patch = 0
+    else:
+        raise RuntimeError(f"Unsupported semver bump type: '{bump}'")
+    return f"{major}.{minor}.{patch}"
+
+
+def is_remote_tag_present(remote: str, tag: str) -> bool:
+    result = run(["git", "ls-remote", "--tags", remote, f"refs/tags/{tag}"], capture_output=True, check=False)
+    return bool(result.stdout and result.stdout.strip())
+
+
+def resolve_target_version(
+    *,
+    current_version: str,
+    explicit_version: str | None,
+    bump: str,
+    preid: str | None,
+    version_strategy: str,
+    remote: str = "origin",
+) -> str:
+    if explicit_version:
+        validate_semver(explicit_version)
+        return explicit_version
+
+    # Check if the current package version has been published/tagged on remote origin.
+    # If the tag does not exist (e.g. previous CI build failed), reuse the current version.
+    current_tag = f"v{current_version}"
+    if not is_remote_tag_present(remote, current_tag):
+        print(
+            f"[info] Current version '{current_version}' has not been tagged/released on {remote} yet. "
+            f"Reusing version '{current_version}' for release."
+        )
+        return current_version
+
+    if version_strategy == "digit-cycle" and bump == "patch" and not preid:
+        return next_digit_cycle_version(current_version)
+    if bump in {"patch", "minor", "major"} and not preid:
+        return bump_semver_version(current_version, bump)
+    raise RuntimeError(f"Cannot resolve version for bump='{bump}', preid='{preid}', strategy='{version_strategy}' natively.")
+
+
+def bump_version(
+    *,
+    current_version: str,
+    version: str | None,
+    bump: str,
+    preid: str | None,
+    version_strategy: str,
+    remote: str = "origin",
+) -> str:
+    try:
+        target_version = resolve_target_version(
+            current_version=current_version,
+            explicit_version=version,
+            bump=bump,
+            preid=preid,
+            version_strategy=version_strategy,
+            remote=remote,
+        )
+        validate_semver(target_version)
+
+        # Fast native JSON update
+        pkg_data = json.loads(PACKAGE_JSON.read_text(encoding="utf-8"))
+        pkg_data["version"] = target_version
+        PACKAGE_JSON.write_text(json.dumps(pkg_data, indent=2) + "\n", encoding="utf-8")
+
+        if PACKAGE_LOCK.exists():
+            lock_data = json.loads(PACKAGE_LOCK.read_text(encoding="utf-8"))
+            lock_data["version"] = target_version
+            if "packages" in lock_data and "" in lock_data["packages"]:
+                lock_data["packages"][""]["version"] = target_version
+            PACKAGE_LOCK.write_text(json.dumps(lock_data, indent=2) + "\n", encoding="utf-8")
+
+        print(f"[info] New version: {target_version}")
+        return target_version
+    except Exception as exc:
+        print(f"[info] Fast bump fallback ({exc}). Running npm version...")
+        cmd = ["npm.cmd" if os.name == "nt" else "npm", "version"]
+        target = version or (bump if bump not in {"patch", "minor", "major"} else None)
+        if not target and version_strategy == "digit-cycle" and bump == "patch":
+            target = next_digit_cycle_version(current_version)
+        cmd.append(target or bump)
+        cmd.append("--no-git-tag-version")
+        if preid:
+            cmd.extend(["--preid", preid])
+        run(cmd)
+        new_version = get_package_version()
+        print(f"[info] New version: {new_version}")
+        return new_version
+
+
+def npm_cmd(*args: str) -> list[str]:
+    return ["npm.cmd" if os.name == "nt" else "npm", *args]
+
+
+def installer_smoke_env() -> dict[str, str] | None:
+    if os.name != "nt":
+        return None
+    env = os.environ.copy()
+    if not env.get("CASTARRO_INSTALLER_SMOKE_ROOT"):
+        env["CASTARRO_INSTALLER_SMOKE_ROOT"] = r"C:\tmp"
+        print("[info] Using CASTARRO_INSTALLER_SMOKE_ROOT=C:\\tmp for installer smoke.")
+    else:
+        print(f"[info] Using CASTARRO_INSTALLER_SMOKE_ROOT={env['CASTARRO_INSTALLER_SMOKE_ROOT']}")
+    smoke_root = Path(env["CASTARRO_INSTALLER_SMOKE_ROOT"]).expanduser()
+    try:
+        smoke_root.mkdir(parents=True, exist_ok=True)
+        probe = smoke_root / ".castarro-write-probe"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+    except Exception as exc:
+        raise RuntimeError(
+            "Installer smoke root is not writable. "
+            "Set CASTARRO_INSTALLER_SMOKE_ROOT to a writable path, e.g. C:\\tmp. "
+            f"Current value: {smoke_root}"
+        ) from exc
+    return env
+
+
+def run_desktop_build_check(skip: bool, *, include_installer_smoke: bool) -> None:
+    if skip:
+        print("[info] Skipping desktop release preflight check (delegated to GitHub Actions CI).")
+        return
+    for script_name in ("icon", "bundle:runtime", "dist", "smoke:packaged"):
+        run(npm_cmd("run", script_name))
+    if include_installer_smoke:
+        run(npm_cmd("run", "smoke:installer"), env=installer_smoke_env())
+    else:
+        print("[info] Skipping installer smoke so the installed Castarro app is not touched.")
+
+
+def run_mobile_build_check(skip: bool) -> None:
+    if skip:
+        print("[info] Skipping mobile release preflight check (delegated to GitHub Actions CI).")
+        return
+    cmd = npm_cmd("run", "verify:mobile")
+    run(cmd)
+
+
+def ensure_remote_tag_absent(remote: str, tag: str) -> None:
+    result = run(["git", "ls-remote", "--tags", remote, f"refs/tags/{tag}"], capture_output=True)
+    if result.stdout.strip():
+        raise RuntimeError(
+            f"Remote tag already exists: {tag}. "
+            "Bump to a newer version so GitHub Actions can publish a fresh release."
+        )
+
+
+def stage_files(stage_all: bool) -> None:
+    if stage_all:
+        run(["git", "add", "-A"])
+        return
+    run(["git", "add", str(PACKAGE_JSON)])
+    if PACKAGE_LOCK.exists():
+        run(["git", "add", str(PACKAGE_LOCK)])
+
+
+def ensure_staged_changes() -> None:
+    result = run(["git", "diff", "--cached", "--quiet"], check=False)
+    if result.returncode == 0:
+        raise RuntimeError("No staged changes to commit.")
+
+
+def commit_changes(message: str) -> None:
+    run(["git", "commit", "-m", message])
+
+
+def push_branch(remote: str, branch: str) -> None:
+    run(["git", "push", remote, branch])
+
+
+def run_fast_contract_tests(skip: bool) -> None:
+    if skip:
+        print("[info] Skipping fast local contract tests.")
+        return
+    contract_test = ROOT / "tests" / "ui_master_contract_test.py"
+    if contract_test.exists():
+        result = run([sys.executable, str(contract_test)], capture_output=True, check=False)
+        if result.returncode != 0:
+            raise RuntimeError(f"Fast contract test failed!\n{result.stderr or result.stdout}")
+        print("[success] Fast Python contract test passed (~0.5s).")
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="One-command fast release push (bump version, commit, push)."
+    )
+    parser.add_argument(
+        "--bump",
+        default=os.getenv("PUSH_DEFAULT_BUMP", "patch"),
+        choices=["patch", "minor", "major", "prepatch", "preminor", "premajor", "prerelease"],
+        help="Bump type (ignored when --version is provided).",
+    )
+    parser.add_argument(
+        "--version-strategy",
+        default=os.getenv("PUSH_VERSION_STRATEGY", "digit-cycle"),
+        choices=["digit-cycle", "semver"],
+        help="Auto version strategy. digit-cycle follows x.y.0..x.y.9 then x.(y+1).0, with x.9.9 -> (x+1).0.0.",
+    )
+    parser.add_argument(
+        "--version",
+        help="Set an explicit version, e.g. 1.0.1 (instead of using --bump).",
+    )
+    parser.add_argument(
+        "--preid",
+        default=os.getenv("PUSH_PREID"),
+        help="Prerelease identifier for prerelease bumps, e.g. beta.",
+    )
+    parser.add_argument(
+        "--remote",
+        default=os.getenv("PUSH_REMOTE", "origin"),
+        help="Git remote to push to.",
+    )
+    parser.add_argument(
+        "--branch",
+        default=os.getenv("PUSH_BRANCH"),
+        help="Branch to push (defaults to current branch).",
+    )
+    parser.add_argument(
+        "--message",
+        default=os.getenv("PUSH_COMMIT_MESSAGE"),
+        help="Custom git commit message.",
+    )
+    parser.add_argument(
+        "--no-stage-all",
+        action="store_true",
+        help="Do not stage every change; stage only version files.",
+    )
+    parser.add_argument(
+        "--no-fast-test",
+        action="store_true",
+        help="Skip fast local Python contract tests.",
+    )
+    parser.add_argument(
+        "--no-build-check",
+        action="store_true",
+        help="Skip running desktop and mobile preflight checks before push.",
+    )
+    parser.add_argument(
+        "--with-build-check",
+        action="store_true",
+        help="Run heavy local desktop and mobile preflight checks before push (default is skipped; CI handles builds/smoke).",
+    )
+    parser.add_argument(
+        "--no-mobile-check",
+        action="store_true",
+        help="Skip only the mobile preflight check (`npm run verify:mobile`).",
+    )
+    parser.add_argument(
+        "--with-installer-smoke",
+        action="store_true",
+        help="Also run installer smoke during local preflight.",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Show push plan and exit without changing anything.",
+    )
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+
+    require_tool("git")
+    ensure_project_layout()
+
+    is_inside, current_branch = get_git_info()
+    if not is_inside:
+        raise RuntimeError("Current directory is not inside a git work tree.")
+    if current_branch == "HEAD":
+        raise RuntimeError("Detached HEAD is not supported for release push.")
+
+    branch = args.branch or current_branch
+    old_version = get_package_version()
+
+    stage_all = not args.no_stage_all
+    
+    # Fast push default: preflight checks are skipped by default because GitHub CI builds/tests on main push
+    run_check = read_bool_env("PUSH_RUN_BUILD_CHECK", False) or args.with_build_check
+    if args.no_build_check:
+        run_check = False
+    run_mobile_check = run_check and not args.no_mobile_check and read_bool_env("PUSH_RUN_MOBILE_CHECK", True)
+
+    if args.dry_run:
+        try:
+            target = resolve_target_version(
+                current_version=old_version,
+                explicit_version=args.version,
+                bump=args.bump,
+                preid=args.preid,
+                version_strategy=args.version_strategy,
+                remote=args.remote,
+            )
+        except Exception:
+            target = f"{args.bump} (from {old_version}, strategy={args.version_strategy})"
+        print("[dry-run] Planned release actions:")
+        print(f"  - branch: {branch}")
+        print(f"  - remote: {args.remote}")
+        print(f"  - version: {target}")
+        print(f"  - stage_all: {stage_all}")
+        print(f"  - fast_contract_test: {not args.no_fast_test}")
+        print(f"  - desktop_preflight_check: {run_check}")
+        print(f"  - installer_smoke_check: {run_check and args.with_installer_smoke}")
+        print(f"  - mobile_preflight_check: {run_mobile_check}")
+        print("  - tags/assets: handled by GitHub Action on main push")
+        print("  - release assets: Windows installer + signed Android APK")
+        return 0
+
+    run_fast_contract_tests(skip=args.no_fast_test)
+    run_desktop_build_check(skip=not run_check, include_installer_smoke=args.with_installer_smoke)
+    run_mobile_build_check(skip=not run_mobile_check)
+
+
+    new_version = bump_version(
+        current_version=old_version,
+        version=args.version,
+        bump=args.bump,
+        preid=args.preid,
+        version_strategy=args.version_strategy,
+        remote=args.remote,
+    )
+
+    expected_tag = f"v{new_version}"
+    ensure_remote_tag_absent(args.remote, expected_tag)
+
+    stage_files(stage_all=stage_all)
+    ensure_staged_changes()
+
+    commit_message = args.message or f"chore(release): {expected_tag}"
+    commit_changes(commit_message)
+    push_branch(args.remote, branch)
+
+    print("\n[success] Release push completed in seconds!")
+    print(f"[success] Commit pushed to {args.remote}/{branch}")
+    print(
+        f"[info] GitHub Action on '{branch}' should build and publish {expected_tag} "
+        "with Windows installer + signed Android APK if workflow checks pass."
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception as exc:
+        print(f"[error] {exc}", file=sys.stderr)
+        raise SystemExit(1)
