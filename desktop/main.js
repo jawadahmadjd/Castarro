@@ -1,5 +1,5 @@
 const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, shell, Notification, nativeImage } = require("electron");
-const { execFile, spawn } = require("child_process");
+const { execFile, spawn, spawnSync } = require("child_process");
 const fs = require("fs");
 const http = require("http");
 const net = require("net");
@@ -463,7 +463,18 @@ function removeBackendInfo() {
 function copyRuntimeEntry(source, target) {
   if (!source || !fs.existsSync(source)) return;
   fs.rmSync(target, { recursive: true, force: true });
-  fs.cpSync(source, target, { recursive: true });
+  fs.cpSync(source, target, { recursive: true, verbatimSymlinks: true });
+}
+
+// Files copied out of a downloaded macOS app keep the "downloaded from the internet" flag,
+// and macOS can refuse to run a flagged Python or FFmpeg outside the app the user approved.
+function clearMacQuarantine(target) {
+  if (process.platform !== "darwin" || !target) return;
+  try {
+    spawnSync("xattr", ["-dr", "com.apple.quarantine", target], { stdio: "ignore", timeout: 30000 });
+  } catch (error) {
+    diagnosticLog("clear quarantine failed", error);
+  }
 }
 
 function prepareBackendRuntime() {
@@ -513,6 +524,7 @@ function prepareBackendRuntime() {
     JSON.stringify({ appVersion: app.getVersion(), preparedAt: Date.now() }, null, 2) + "\n",
     "utf8",
   );
+  clearMacQuarantine(tempRoot);
   fs.rmSync(runtimeRoot, { recursive: true, force: true });
   fs.renameSync(tempRoot, runtimeRoot);
   diagnosticLog(`prepared backend runtime ${runtimeRoot}`);
@@ -1431,6 +1443,58 @@ function tryAutoRepairPkexec() {
   });
 }
 
+// Squirrel.Mac only installs updates signed with an Apple Developer ID. Until the app has
+// one, Mac users get a prompt that downloads the new .dmg instead of a silent install.
+function macUpdatesNeedManualInstall() {
+  if (process.platform !== "darwin") return false;
+  try {
+    const bundle = path.resolve(process.execPath, "..", "..", "..");
+    const result = spawnSync("codesign", ["-dv", bundle], { encoding: "utf8", timeout: 10000 });
+    const output = `${result.stdout || ""}${result.stderr || ""}`;
+    return !/TeamIdentifier=(?!not set)\S+/.test(output);
+  } catch (_error) {
+    return true;
+  }
+}
+
+function releaseRepository() {
+  try {
+    const raw = fs.readFileSync(path.join(resourcesRoot(), "app-update.yml"), "utf8");
+    const owner = raw.match(/^owner:\s*["']?([^"'\s]+)/m)?.[1];
+    const repo = raw.match(/^repo:\s*["']?([^"'\s]+)/m)?.[1];
+    if (owner && repo) return `${owner}/${repo}`;
+  } catch (_error) {
+    // Fall back to package.json below.
+  }
+  const publish = [].concat(require(path.join(appRoot(), "package.json"))?.build?.publish || [])[0];
+  return publish?.owner && publish?.repo ? `${publish.owner}/${publish.repo}` : null;
+}
+
+let macOfferedUpdateVersion = null;
+
+async function offerMacUpdateDownload(version) {
+  if (!version || macOfferedUpdateVersion === version) return;
+  macOfferedUpdateVersion = version;
+  const repository = releaseRepository();
+  if (!repository) return;
+  const arch = process.arch === "arm64" ? "arm64" : "x64";
+  const url = `https://github.com/${repository}/releases/download/v${version}/Castarro-Setup-${version}-${arch}.dmg`;
+  const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+  const { response } = await dialog.showMessageBox(parent, {
+    type: "info",
+    buttons: ["Download", "Later"],
+    defaultId: 0,
+    cancelId: 1,
+    title: "Castarro update",
+    message: `Castarro ${version} is available`,
+    detail: "When the download finishes, quit Castarro (live streams keep running), open the downloaded file and drag Castarro into Applications.",
+  });
+  if (response === 0) {
+    diagnosticLog(`opening mac update download ${url}`);
+    await shell.openExternal(url);
+  }
+}
+
 function configureAutoUpdates() {
   if (!app.isPackaged || process.env.STREAM_DISABLE_AUTO_UPDATE === "1" || process.env.STREAM_HEADLESS_SMOKE === "1") {
     diagnosticLog("auto updates skipped");
@@ -1457,7 +1521,9 @@ function configureAutoUpdates() {
     }
   }
 
-  autoUpdater.autoDownload = true;
+  const macManualUpdates = macUpdatesNeedManualInstall();
+  if (macManualUpdates) diagnosticLog("mac app has no Developer ID signature; updates are offered as a download");
+  autoUpdater.autoDownload = !macManualUpdates;
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.on("checking-for-update", () => {
     diagnosticLog("checking for update");
@@ -1469,6 +1535,10 @@ function configureAutoUpdates() {
   autoUpdater.on("update-available", (info) => {
     const version = info.version || null;
     diagnosticLog(`update available ${version || ""}`);
+    if (macManualUpdates) {
+      offerMacUpdateDownload(version).catch((error) => diagnosticLog("mac update prompt failed", error));
+      return;
+    }
     setUpdateState({
       status: "available",
       version,
@@ -1626,6 +1696,15 @@ function startBackend(port, { persistent = true } = {}) {
   if (ffmpegPath) env.STREAM_FFMPEG_PATH = ffmpegPath;
   if (ffprobePath) env.STREAM_FFPROBE_PATH = ffprobePath;
   if (youtubeOauthSeed) env.STREAM_YOUTUBE_OAUTH_SEED = youtubeOauthSeed;
+  // The bundled macOS Python has no trust store of its own; without this every HTTPS call
+  // (YouTube, Google Drive) fails certificate checks.
+  if (process.platform === "darwin" && !env.SSL_CERT_FILE) {
+    const certs = firstExisting([
+      path.join(backendResourcesRoot, "python", "ssl", "cacert.pem"),
+      "/etc/ssl/cert.pem",
+    ]);
+    if (certs) env.SSL_CERT_FILE = certs;
+  }
 
   diagnosticLog(`backend python ${python}`);
   diagnosticLog(`backend script ${scriptPath}`);

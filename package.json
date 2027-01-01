@@ -11,7 +11,7 @@
     "pack": "electron-builder --dir",
     "dist": "npm run youtube:seed && electron-builder --win nsis --publish never",
     "dist:linux": "npm run youtube:seed && electron-builder --linux deb AppImage --publish never",
-    "dist:mac": "node -e \"for (const d of ['python','ffmpeg','seed-data']) require('fs').mkdirSync('desktop/resources/'+d,{recursive:true})\" && electron-builder --mac dmg zip --publish never",
+    "dist:mac": "node -e \"for (const d of ['python','ffmpeg','seed-data']) require('fs').mkdirSync('desktop/resources/'+d,{recursive:true})\" && bash scripts/package_runtime_mac.sh && electron-builder --mac dmg zip --arm64 --x64 --publish never",
     "dist:signed": "powershell -ExecutionPolicy Bypass -File scripts/dist_signed.ps1",
     "bundle:runtime": "powershell -ExecutionPolicy Bypass -File scripts/package_runtime.ps1",
     "youtube:seed": "powershell -ExecutionPolicy Bypass -File scripts/create_youtube_oauth_seed.ps1",
@@ -33,7 +33,9 @@
     "verify:mobile": "powershell -ExecutionPolicy Bypass -File scripts/verify_android_mobile.ps1",
     "verify:signature": "powershell -ExecutionPolicy Bypass -File scripts/verify_windows_signature.ps1",
     "release": "powershell -ExecutionPolicy Bypass -File scripts/release.ps1",
-    "release:check": "npm run icon && npm run bundle:runtime && npm run dist && npm run smoke:packaged && npm run smoke:installer"
+    "release:check": "npm run icon && npm run bundle:runtime && npm run dist && npm run smoke:packaged && npm run smoke:installer",
+    "bundle:runtime:mac": "bash scripts/package_runtime_mac.sh",
+    "smoke:mac": "bash scripts/smoke_mac.sh"
   },
   "devDependencies": {
     "electron": "^31.7.7",
@@ -44,6 +46,7 @@
     "productName": "Castarro",
     "asar": false,
     "artifactName": "${productName}-Setup-${version}.${ext}",
+    "afterPack": "scripts/mac_after_pack.js",
     "publish": [
       {
         "provider": "github",
@@ -96,6 +99,24 @@
       "icon": "build/icons/512x512.png",
       "category": "public.app-category.video",
       "darkModeSupport": true,
+      "minimumSystemVersion": "11.0",
+      "artifactName": "${productName}-Setup-${version}-${arch}.${ext}",
+      "extraResources": [
+        {
+          "from": "desktop/resources/mac-${arch}/python",
+          "to": "python",
+          "filter": [
+            "**/*"
+          ]
+        },
+        {
+          "from": "desktop/resources/mac-${arch}/ffmpeg",
+          "to": "ffmpeg",
+          "filter": [
+            "**/*"
+          ]
+        }
+      ],
       "target": [
         {
           "target": "dmg",
@@ -163,6 +184,26 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Castarro",
       "runAfterFinish": false
+    },
+    "dmg": {
+      "title": "Castarro ${version}",
+      "contents": [
+        {
+          "x": 140,
+          "y": 190,
+          "type": "file"
+        },
+        {
+          "x": 400,
+          "y": 190,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ],
+      "window": {
+        "width": 540,
+        "height": 380
+      }
     }
   },
   "dependencies": {

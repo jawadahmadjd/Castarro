@@ -278,13 +278,113 @@ jobs:
           retention-days: 1
 
 
+  release-mac:
+    name: Build macOS dmg release
+    needs: prepare
+    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.exists != 'true'
+    runs-on: macos-15
+    env:
+      # No Apple Developer ID yet: build unsigned and let scripts/mac_after_pack.js sign ad-hoc.
+      CSC_IDENTITY_AUTO_DISCOVERY: false
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install node dependencies
+        run: npm ci
+
+      - name: Cache macOS runtime archives (Python & FFmpeg)
+        uses: actions/cache@v4
+        with:
+          path: .runtime/package-cache/mac
+          key: mac-runtime-${{ hashFiles('scripts/package_runtime_mac.sh') }}
+
+      - name: Generate app icon
+        run: npm run icon
+
+      - name: Bundle Python and FFmpeg for Apple Silicon and Intel
+        run: bash scripts/package_runtime_mac.sh arm64 x64
+
+      - name: Create YouTube OAuth seed
+        shell: bash
+        env:
+          CASTARRO_YOUTUBE_CLIENT_ID: ${{ secrets.CASTARRO_YOUTUBE_CLIENT_ID }}
+          CASTARRO_YOUTUBE_CLIENT_SECRET: ${{ secrets.CASTARRO_YOUTUBE_CLIENT_SECRET }}
+          CASTARRO_YOUTUBE_OAUTH_CLIENT_TYPE: ${{ secrets.CASTARRO_YOUTUBE_OAUTH_CLIENT_TYPE }}
+          CASTARRO_YOUTUBE_REDIRECT_URI: ${{ secrets.CASTARRO_YOUTUBE_REDIRECT_URI }}
+        run: |
+          if [ -z "$CASTARRO_YOUTUBE_CLIENT_ID" ] || [ -z "$CASTARRO_YOUTUBE_CLIENT_SECRET" ]; then
+            echo "::error::CASTARRO_YOUTUBE_CLIENT_ID / CASTARRO_YOUTUBE_CLIENT_SECRET are not configured."
+            exit 1
+          fi
+          mkdir -p desktop/resources/seed-data
+          node -e '
+            const e = process.env;
+            const seed = { youtube: {
+              client_id: e.CASTARRO_YOUTUBE_CLIENT_ID,
+              client_secret: e.CASTARRO_YOUTUBE_CLIENT_SECRET,
+              oauth_client_type: e.CASTARRO_YOUTUBE_OAUTH_CLIENT_TYPE || "desktop",
+              use_pkce: true,
+              redirect_uri: e.CASTARRO_YOUTUBE_REDIRECT_URI || "http://127.0.0.1:8765/api/youtube/oauth/callback",
+              scopes: ["https://www.googleapis.com/auth/youtube", "https://www.googleapis.com/auth/youtube.force-ssl"],
+            } };
+            require("fs").writeFileSync("desktop/resources/seed-data/youtube.oauth.seed.json", JSON.stringify(seed, null, 2) + "\n");
+          '
+
+      - name: Prepare resource directories
+        run: mkdir -p desktop/resources/python desktop/resources/ffmpeg desktop/resources/seed-data
+
+      - name: Build macOS dmg and zip (Apple Silicon + Intel)
+        shell: bash
+        run: |
+          # hdiutil on hosted runners fails now and then ("Resource busy"): retry the build.
+          for attempt in 1 2 3; do
+            if npx electron-builder --mac dmg zip --arm64 --x64 --publish never; then exit 0; fi
+            echo "::warning::macOS build failed on attempt $attempt; retrying"
+            rm -rf dist
+            sleep $((attempt * 15))
+          done
+          exit 1
+
+      - name: Smoke-test packaged macOS apps
+        run: bash scripts/smoke_mac.sh --require-youtube-credentials
+
+      - name: Stage macOS release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p mac-artifacts
+          cp dist/Castarro-Setup-*-arm64.dmg dist/Castarro-Setup-*-x64.dmg mac-artifacts/
+          cp dist/Castarro-Setup-*-arm64.zip dist/Castarro-Setup-*-x64.zip mac-artifacts/
+          cp dist/*.blockmap mac-artifacts/ 2>/dev/null || true
+          cp dist/latest-mac.yml mac-artifacts/
+          ls -la mac-artifacts
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: castarro-mac-release
+          path: mac-artifacts/*
+          if-no-files-found: error
+          retention-days: 1
+
   release:
     name: Build and publish release
     needs:
       - prepare
       - android-release-apk
       - release-linux
-    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.exists != 'true' && (needs.android-release-apk.result == 'success' || needs.android-release-apk.result == 'skipped') && (needs.release-linux.result == 'success' || needs.release-linux.result == 'skipped')
+      - release-mac
+    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.exists != 'true' && (needs.android-release-apk.result == 'success' || needs.android-release-apk.result == 'skipped') && (needs.release-linux.result == 'success' || needs.release-linux.result == 'skipped') && (needs.release-mac.result == 'success' || needs.release-mac.result == 'skipped')
     runs-on: windows-2022
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: false
@@ -478,6 +578,13 @@ jobs:
           name: castarro-linux-release-deb
           path: dist
 
+      - name: Download macOS release files
+        if: steps.version.outputs.exists != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: castarro-mac-release
+          path: dist
+
       - name: Create version tag
         if: steps.version.outputs.exists != 'true'
         shell: pwsh
@@ -497,7 +604,11 @@ jobs:
             ## Downloads
 
             - **Windows Desktop**: `Castarro-Setup-${{ steps.version.outputs.version }}.exe`
+            - **Mac with Apple chip (M1, M2, M3, M4…)**: `Castarro-Setup-${{ steps.version.outputs.version }}-arm64.dmg`
+            - **Mac with Intel chip**: `Castarro-Setup-${{ steps.version.outputs.version }}-x64.dmg`
             - **Ubuntu / Linux Installer (.deb)**: `Castarro-Setup-${{ steps.version.outputs.version }}.deb`
+
+            **Mac:** open the `.dmg` and drag Castarro into Applications. Python and FFmpeg are included. The first time you open it, macOS asks you to confirm: if it says it can't verify the app, open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. Not sure which Mac you have? Apple menu → About This Mac → "Chip".
 
             The `.deb` package installs natively on Ubuntu / Debian with automatic desktop shortcuts and system dependency integration.
           generate_release_notes: true
@@ -510,4 +621,10 @@ jobs:
             dist/Castarro-*.deb
             dist/Castarro-*.AppImage
             dist/latest-linux.yml
+            dist/Castarro-Setup-${{ steps.version.outputs.version }}-arm64.dmg
+            dist/Castarro-Setup-${{ steps.version.outputs.version }}-x64.dmg
+            dist/Castarro-Setup-${{ steps.version.outputs.version }}-arm64.zip
+            dist/Castarro-Setup-${{ steps.version.outputs.version }}-x64.zip
+            dist/Castarro-Setup-${{ steps.version.outputs.version }}-*.blockmap
+            dist/latest-mac.yml
 

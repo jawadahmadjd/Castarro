@@ -83,3 +83,6 @@ config.test_*.json
 tests/multi_stream_e2e.js
 tests/test_247_auto_recovery.js
 
+
+# macOS runtimes bundled by scripts/package_runtime_mac.sh
+desktop/resources/mac-*/

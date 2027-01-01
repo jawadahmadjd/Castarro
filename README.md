@@ -10,7 +10,22 @@ ffmpeg -re -i video.mp4 -c copy -f flv rtmp://a.rtmp.youtube.com/live2/YOUR_STRE
 
 `-c copy` means FFmpeg does not decode and re-encode the video. It only reads the already-compressed packets, paces them in real time with `-re`, and packages them for RTMP.
 
-## Quick Start (Windows, macOS, Linux)
+## Download and Install
+
+Get the installer for your computer from the [latest release](https://github.com/jawadahmadjd/Castarro/releases/latest). Everything Castarro needs (Python and FFmpeg) is included: no other installs, no Terminal.
+
+| Computer | Download | Install |
+|---|---|---|
+| Windows | `Castarro-Setup-<version>.exe` | double-click it |
+| Mac with Apple chip (M1, M2, M3, M4…) | `Castarro-Setup-<version>-arm64.dmg` | open it, drag Castarro into Applications |
+| Mac with Intel chip | `Castarro-Setup-<version>-x64.dmg` | open it, drag Castarro into Applications |
+| Ubuntu / Debian | `Castarro-Setup-<version>.deb` | double-click it |
+
+Not sure which Mac you have? Apple menu > **About This Mac** > "Chip".
+
+**First launch on a Mac:** Castarro is not yet signed with an Apple Developer ID, so macOS asks you to confirm it once. If macOS says it cannot verify Castarro, click **Done**, open **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. After that it opens normally. When a new version is out, Castarro on Mac shows a **Download** prompt: quit Castarro (live streams keep running), open the new `.dmg` and drag Castarro into Applications again.
+
+## Run From Source (developers)
 
 1. Install [Node.js 18+](https://nodejs.org), [Python 3.9+](https://www.python.org/downloads/) and [FFmpeg](https://ffmpeg.org/download.html).
    - Windows: `winget install OpenJS.NodeJS.LTS Python.Python.3.12 Gyan.FFmpeg`
