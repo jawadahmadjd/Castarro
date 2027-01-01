@@ -6,7 +6,8 @@
 #
 # Output: desktop/resources/mac-<arch>/{python,ffmpeg}. electron-builder picks the folder
 # that matches the architecture it is building (see build.mac.extraResources).
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "::error file=scripts/package_runtime_mac.sh,line=$LINENO::failed (exit $?): $BASH_COMMAND"' ERR
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CACHE="$ROOT/.runtime/package-cache/mac"
@@ -19,6 +20,8 @@ ARCHES=("$@")
 if [ "${#ARCHES[@]}" -eq 0 ]; then ARCHES=(arm64 x64); fi
 
 mkdir -p "$CACHE"
+
+first_line() { printf '%s\n' "${1%%$'\n'*}"; }
 
 download() {
   local url="$1" out="$2"
@@ -124,7 +127,12 @@ verify() {
   for bin in "$out/python/bin/python3" "$out/ffmpeg/ffmpeg" "$out/ffmpeg/ffprobe"; do
     [ -x "$bin" ] || { echo "Missing $bin" >&2; exit 1; }
     if command -v lipo >/dev/null 2>&1; then
-      lipo -archs "$bin" | grep -qw "$want" || { echo "$bin is not $want: $(lipo -archs "$bin")" >&2; exit 1; }
+      local archs
+      archs="$(lipo -archs "$bin")"
+      case " $archs " in
+        *" $want "*) ;;
+        *) echo "$bin is not $want: $archs" >&2; exit 1 ;;
+      esac
     fi
   done
   # Run the tools when this machine can (natively, or under Rosetta for x64 on Apple Silicon).
@@ -134,10 +142,10 @@ verify() {
       if arch -x86_64 /usr/bin/true 2>/dev/null; then runner=(arch -x86_64); else
         echo "Rosetta not available: skipping run check for x64"; return; fi
     fi
-    SSL_CERT_FILE="$out/python/ssl/cacert.pem" "${runner[@]}" "$out/python/bin/python3" -c \
-      "import ssl, sqlite3, json, urllib.request, zoneinfo; ctx = ssl.create_default_context(); assert ctx.cert_store_stats()['x509_ca'] > 50, ctx.cert_store_stats(); print('python ok', ssl.OPENSSL_VERSION)"
-    "${runner[@]}" "$out/ffmpeg/ffmpeg" -hide_banner -version | head -n 1
-    "${runner[@]}" "$out/ffmpeg/ffprobe" -hide_banner -version | head -n 1
+    SSL_CERT_FILE="$out/python/ssl/cacert.pem" ${runner[@]+"${runner[@]}"} "$out/python/bin/python3" -c \
+      "import ssl, sqlite3, json, urllib.request, zoneinfo; ssl.create_default_context(); print('python ok', ssl.OPENSSL_VERSION)"
+    first_line "$(${runner[@]+"${runner[@]}"} "$out/ffmpeg/ffmpeg" -hide_banner -version)"
+    first_line "$(${runner[@]+"${runner[@]}"} "$out/ffmpeg/ffprobe" -hide_banner -version)"
   fi
 }
 

@@ -3,10 +3,12 @@
 # FFmpeg run, HTTPS certificate checks pass, and the app starts its backend headless.
 #
 #   scripts/smoke_mac.sh [--require-youtube-credentials]
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "::error file=scripts/smoke_mac.sh,line=$LINENO::failed (exit $?): $BASH_COMMAND"' ERR
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REQUIRE_YOUTUBE=0
+first_line() { printf '%s\n' "${1%%$'\n'*}"; }
 [ "${1:-}" = "--require-youtube-credentials" ] && REQUIRE_YOUTUBE=1
 
 smoke_app() {
@@ -34,19 +36,19 @@ smoke_app() {
     fi
   fi
 
-  SSL_CERT_FILE="$res/python/ssl/cacert.pem" "${runner[@]}" "$res/python/bin/python3" - <<'PY'
+  SSL_CERT_FILE="$res/python/ssl/cacert.pem" ${runner[@]+"${runner[@]}"} "$res/python/bin/python3" - <<'PY'
 import ssl, socket
 ctx = ssl.create_default_context()
 with socket.create_connection(("www.googleapis.com", 443), timeout=20) as sock:
     with ctx.wrap_socket(sock, server_hostname="www.googleapis.com") as tls:
         print("https ok", tls.version())
 PY
-  "${runner[@]}" "$res/ffmpeg/ffmpeg" -hide_banner -version | head -n 1
+  first_line "$(${runner[@]+"${runner[@]}"} "$res/ffmpeg/ffmpeg" -hide_banner -version)"
 
   local user_data
   user_data="$(mktemp -d "${TMPDIR:-/tmp}/castarro-smoke-$arch.XXXXXX")"
   STREAM_HEADLESS_SMOKE=1 STREAM_DISABLE_AUTO_UPDATE=1 STREAM_DESKTOP_USER_DATA_DIR="$user_data" \
-    "${runner[@]}" "$app/Contents/MacOS/Castarro" &
+    ${runner[@]+"${runner[@]}"} "$app/Contents/MacOS/Castarro" &
   local pid=$! waited=0
   while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt 120 ]; do
     sleep 1
